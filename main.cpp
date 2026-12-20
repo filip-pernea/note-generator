@@ -46,19 +46,41 @@ double getEnvelope(double timePoint, double noteDuration, ADSR env)
         return env.sustain;
 }
 
-bool appendToBuffer(std::vector<float> &buffer, std::string note, int duration, size_t sampleRate = 48000, double bpm = 127.0)
+bool appendToBuffer(std::vector<float> &buffer, std::string input, int duration, ADSR adsr, size_t sampleRate = 48000, double bpm = 120.0)
 {
-    std::cout << note << " " << duration << "\n";
+    /// std::cout << input << " " << duration << "\n";
     double noteDuration = (((60.0 / bpm) * 4.0) / duration);
-    for (size_t i = 0; i < noteDuration * sampleRate; i++)
+    std::string note = "";
+    std::vector<float> out(noteDuration * sampleRate, 0);
+    for (size_t j = 0; j < input.size(); j++)
+    {
+        if (input[j] != '+')
+        {
+            note.push_back(input[j]);
+            continue;
+        }
+        for (size_t i = 0; i < out.size(); i++)
+        {
+            double timePoint = static_cast<double>(i) / sampleRate;
+            double amplitude = std::sin(2.0 * PI * frequencies[note] * timePoint);
+            double envelope = getEnvelope(timePoint, noteDuration, adsr);
+            float fAmplitude = static_cast<float>(0.5 * amplitude * envelope);
+            out[i] += fAmplitude;
+        }
+        note = "";
+    }
+    for (size_t i = 0; i < out.size(); i++)
     {
         double timePoint = static_cast<double>(i) / sampleRate;
         double amplitude = std::sin(2.0 * PI * frequencies[note] * timePoint);
-        ADSR temp;
-        double envelope = getEnvelope(timePoint, noteDuration, temp);
+        double envelope = getEnvelope(timePoint, noteDuration, adsr);
         float fAmplitude = static_cast<float>(0.5 * amplitude * envelope);
-        buffer.push_back(fAmplitude);
-        buffer.push_back(fAmplitude); // for stereo
+        out[i] += fAmplitude;
+    }
+    for (size_t i = 0; i < out.size(); i++)
+    {
+        buffer.push_back(std::clamp(out[i], -1.0f, 1.0f));
+        buffer.push_back(std::clamp(out[i], -1.0f, 1.0f));
     }
     return true;
 }
@@ -80,15 +102,35 @@ int main(int argc, char* argv[])
     }
 
     const size_t sampleRate = 48000;
-    const double bpm = 120.0;
+    double bpm = 120.0;
+    ADSR adsr;
     if (argc == 1 || (argc - 2) % 2 == 1)
     {
         std::cerr << "use: ./notes [flags] [arguments] <string notes>\n";
         return -1;
     }
-    for (int i = 0; i < (argc - 2) / 2; i++)
+    for (int i = 1; i < argc - 1; i+= 2)
     {
-        std::cout << "read an argument: " << argv[1 + i] << " " << argv[2 + i] << "\n";
+        try
+        {
+            std::string key = argv[i];
+            double value = std::stod(argv[i + 1]);
+            if (key == "-bpm")
+                bpm = value;
+            else if (key == "-a")
+                adsr.attack = value;
+            else if (key == "-d")
+                adsr.decay = value;
+            else if (key == "-s")
+                adsr.sustain = value;
+            else if (key == "-r")
+                adsr.release = value;
+        }
+        catch (const std::exception&)
+        {
+            std::cerr << "invalid flag: \"" << argv[i] << " " << argv[i + 1] << "\"\n";
+            return -1;
+        }
     }
     std::string userString = argv[argc - 1];
     std::string note = "";
@@ -99,7 +141,7 @@ int main(int argc, char* argv[])
     {
         if (userString[i] == ' ' && durationString != "" && passedNote)
         {
-            appendToBuffer(recBuffer, note, durations[durationString]);
+            appendToBuffer(recBuffer, note, durations[durationString], adsr, sampleRate, bpm);
             passedNote = false;
             note = "";
             durationString = "";
@@ -112,7 +154,7 @@ int main(int argc, char* argv[])
             note.push_back(userString[i]);
     }
     if (durationString != "" && passedNote)
-        appendToBuffer(recBuffer, note, durations[durationString]);
+        appendToBuffer(recBuffer, note, durations[durationString], adsr, sampleRate, bpm);
     
         ma_encoder_config config = ma_encoder_config_init(ma_encoding_format_wav, ma_format_f32, 2, sampleRate);
 
