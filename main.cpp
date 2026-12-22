@@ -22,6 +22,42 @@ struct ADSR {
     double release = 0.05;
 };
 
+double sineWave(double timePoint, double frequency)
+{
+    return std::sin(2.0 * PI * timePoint * frequency);
+}
+
+double squareWave(double timePoint, double frequency)
+{
+    if (std::fmod(timePoint * frequency, 1.0) < 0.5)
+        return 1.0;
+    else
+        return -1.0;
+}
+
+double triangleWave(double timePoint, double frequency)
+{
+    return 4.0 * std::abs(std::fmod(timePoint * frequency + 0.25, 1.0) - 0.5) - 1.0;
+}
+
+double sawtoothWave(double timePoint, double frequency)
+{
+    return 2.0 * std::fmod(timePoint * frequency + 0.5, 1.0) - 1.0;
+}
+
+double getWave(double timePoint, double frequency, std::string waveType)
+{
+    if (waveType == "sine")
+        return sineWave(timePoint, frequency);
+    if (waveType == "square")
+        return squareWave(timePoint, frequency);
+    if (waveType == "triangle")
+        return triangleWave(timePoint, frequency);
+    if (waveType == "sawtooth")
+        return sawtoothWave(timePoint, frequency);
+    return 0;
+}
+
 double getEnvelope(double timePoint, double noteDuration, ADSR env)
 {
     double releaseStart = std::max(0.0, noteDuration - env.release);
@@ -46,7 +82,7 @@ double getEnvelope(double timePoint, double noteDuration, ADSR env)
         return env.sustain;
 }
 
-bool appendToBuffer(std::vector<float> &buffer, std::string input, int duration, ADSR adsr, size_t sampleRate = 48000, double bpm = 120.0)
+bool appendToBuffer(std::vector<float> &buffer, std::string input, int duration, ADSR adsr, std::string waveType, size_t sampleRate = 48000, double bpm = 120.0)
 {
     /// std::cout << input << " " << duration << "\n";
     double noteDuration = (((60.0 / bpm) * 4.0) / duration);
@@ -62,9 +98,9 @@ bool appendToBuffer(std::vector<float> &buffer, std::string input, int duration,
         for (size_t i = 0; i < out.size(); i++)
         {
             double timePoint = static_cast<double>(i) / sampleRate;
-            double amplitude = std::sin(2.0 * PI * frequencies[note] * timePoint);
+            double amplitude = getWave(timePoint, frequencies[note], waveType);
             double envelope = getEnvelope(timePoint, noteDuration, adsr);
-            float fAmplitude = static_cast<float>(0.5 * amplitude * envelope);
+            float fAmplitude = static_cast<float>(0.3 * amplitude * envelope);
             out[i] += fAmplitude;
         }
         note = "";
@@ -72,9 +108,9 @@ bool appendToBuffer(std::vector<float> &buffer, std::string input, int duration,
     for (size_t i = 0; i < out.size(); i++)
     {
         double timePoint = static_cast<double>(i) / sampleRate;
-        double amplitude = std::sin(2.0 * PI * frequencies[note] * timePoint);
+        double amplitude = getWave(timePoint, frequencies[note], waveType);
         double envelope = getEnvelope(timePoint, noteDuration, adsr);
-        float fAmplitude = static_cast<float>(0.5 * amplitude * envelope);
+        float fAmplitude = static_cast<float>(0.3 * amplitude * envelope);
         out[i] += fAmplitude;
     }
     for (size_t i = 0; i < out.size(); i++)
@@ -104,6 +140,10 @@ int main(int argc, char* argv[])
     const size_t sampleRate = 48000;
     double bpm = 120.0;
     ADSR adsr;
+    std::string waveType = "sine";
+    std::vector<std::string> waveTypes = {"sine", "sawtooth", "square", "triangle"};
+    std::string outputFile = "output.wav";
+
     if (argc == 1 || (argc - 2) % 2 == 1)
     {
         std::cerr << "use: ./notes [flags] [arguments] <string notes>\n";
@@ -114,17 +154,24 @@ int main(int argc, char* argv[])
         try
         {
             std::string key = argv[i];
-            double value = std::stod(argv[i + 1]);
-            if (key == "-bpm")
-                bpm = value;
-            else if (key == "-a")
-                adsr.attack = value;
-            else if (key == "-d")
-                adsr.decay = value;
-            else if (key == "-s")
-                adsr.sustain = value;
-            else if (key == "-r")
-                adsr.release = value;
+            std::string value = argv[i + 1];
+            if (key == "-b" || key == "--bpm")
+                bpm = std::stod(value);
+            else if (key == "-a" || key == "--attack")
+                adsr.attack = std::stod(value);
+            else if (key == "-d" || key == "--decay")
+                adsr.decay = std::stod(value);
+            else if (key == "-s" || key == "--sustain")
+                adsr.sustain = std::stod(value);
+            else if (key == "-r" || key == "--release")
+                adsr.release = std::stod(value);
+            else if (key == "-w" || key == "--wave")
+            {
+                if (std::find(waveTypes.begin(), waveTypes.end(), value) != waveTypes.end())
+                    waveType = value;
+            }
+            else if (key == "-o" || key == "--out" || key == "--output")
+                outputFile = value;
         }
         catch (const std::exception&)
         {
@@ -141,7 +188,7 @@ int main(int argc, char* argv[])
     {
         if (userString[i] == ' ' && durationString != "" && passedNote)
         {
-            appendToBuffer(recBuffer, note, durations[durationString], adsr, sampleRate, bpm);
+            appendToBuffer(recBuffer, note, durations[durationString], adsr, waveType, sampleRate, bpm);
             passedNote = false;
             note = "";
             durationString = "";
@@ -154,14 +201,14 @@ int main(int argc, char* argv[])
             note.push_back(userString[i]);
     }
     if (durationString != "" && passedNote)
-        appendToBuffer(recBuffer, note, durations[durationString], adsr, sampleRate, bpm);
+        appendToBuffer(recBuffer, note, durations[durationString], adsr, waveType, sampleRate, bpm);
     
         ma_encoder_config config = ma_encoder_config_init(ma_encoding_format_wav, ma_format_f32, 2, sampleRate);
 
         ma_encoder encoder;
-        if (ma_encoder_init_file("output.wav", &config, &encoder))
+        if (ma_encoder_init_file(outputFile.c_str(), &config, &encoder))
         {
-            std::cerr << "failed to create file: \"output.wav\"\n";
+            std::cerr << "failed to create file: \""<< outputFile << "\"\n";
             return -1;
         }
 

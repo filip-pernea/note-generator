@@ -7,6 +7,6 @@ generates a wav files with the notes you give it
 ```
 ## examples
 ```bash
-./notes "D4:e R:e D4:s D4:s F4:s A3:e R:s A3:e R:s A3:e R:s A#3:e R:e A#3:e R:s A#3:e R:s A#3:e A#3:s A3:e R:s"
+./notes -o melody.wav "D4:e R:e D4:s D4:s F4:s A3:e R:s A3:e R:s A3:e R:s A#3:e R:e A#3:e R:s A#3:e R:s A#3:e A#3:s A3:e R:s"
 ```
-will create the output file "output.wav" with the melody from Show me love by Robin S.
+will create the output file "melody.wav" with the melody from Show me love by Robin S.
