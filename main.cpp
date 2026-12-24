@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <map>
 #include <vector>
+#include <sstream>
 
 constexpr double PI = 3.14159265358979323846;
 
@@ -143,14 +144,19 @@ int main(int argc, char* argv[])
     std::string waveType = "sine";
     std::vector<std::string> waveTypes = {"sine", "sawtooth", "square", "triangle"};
     std::string outputFile = "output.wav";
+    std::string inputFile = "";
+    bool useInput = false;
 
+    /*
     if (argc == 1 || (argc - 2) % 2 == 1)
     {
         std::cerr << "use: ./notes [flags] [arguments] <string notes>\n";
         return -1;
     }
-    for (int i = 1; i < argc - 1; i+= 2)
+    */
+    for (int i = 1; i + 1 < argc; i+= 2)
     {
+        std::cout << i << ": " << argv[i] << ", " << i + 1 << ": " << argv[i + 1] << "\n";
         try
         {
             std::string key = argv[i];
@@ -172,6 +178,11 @@ int main(int argc, char* argv[])
             }
             else if (key == "-o" || key == "--out" || key == "--output")
                 outputFile = value;
+            else if (key == "-i" || key == "--in" || key == "--input")
+            {
+                inputFile = value;
+                useInput = true;
+            }
         }
         catch (const std::exception&)
         {
@@ -179,14 +190,29 @@ int main(int argc, char* argv[])
             return -1;
         }
     }
-    std::string userString = argv[argc - 1];
+    std::string userString;
     std::string note = "";
     bool passedNote = false;
     std::string durationString = "";
 
+    if (!useInput)
+        userString = argv[argc - 1];
+    else
+    {
+        std::ifstream inputIn (inputFile);
+        if (!inputIn.is_open())
+        {
+            std::cerr << "error opening file: \"" << inputFile << "\"\n";
+            return -1;
+        }
+
+        std::stringstream inStream;
+        inStream << inputIn.rdbuf();
+        userString = inStream.str();
+    }
     for (size_t i = 0; i < userString.size(); i++)
     {
-        if (userString[i] == ' ' && durationString != "" && passedNote)
+        if ((userString[i] == ' ' || userString[i] == '\n') && durationString != "" && passedNote)
         {
             appendToBuffer(recBuffer, note, durations[durationString], adsr, waveType, sampleRate, bpm);
             passedNote = false;
@@ -203,26 +229,29 @@ int main(int argc, char* argv[])
     if (durationString != "" && passedNote)
         appendToBuffer(recBuffer, note, durations[durationString], adsr, waveType, sampleRate, bpm);
     
-        ma_encoder_config config = ma_encoder_config_init(ma_encoding_format_wav, ma_format_f32, 2, sampleRate);
+    ma_encoder_config config = ma_encoder_config_init(ma_encoding_format_wav, ma_format_f32, 2, sampleRate);
 
-        ma_encoder encoder;
-        if (ma_encoder_init_file(outputFile.c_str(), &config, &encoder))
-        {
-            std::cerr << "failed to create file: \""<< outputFile << "\"\n";
-            return -1;
-        }
+    if (outputFile.size() < 4 || outputFile.substr(outputFile.size() - 4) != ".wav")
+        outputFile += ".wav";
 
-        ma_uint64 totalFrames = recBuffer.size() / 2;
-        ma_uint64 framesWritten = 0;
+    ma_encoder encoder;
+    if (ma_encoder_init_file(outputFile.c_str(), &config, &encoder))
+    {
+        std::cerr << "failed to create file: \""<< outputFile << "\"\n";
+        return -1;
+    }
 
-        ma_result res = ma_encoder_write_pcm_frames(&encoder, recBuffer.data(), totalFrames, &framesWritten);
+    ma_uint64 totalFrames = recBuffer.size() / 2;
+    ma_uint64 framesWritten = 0;
 
-        ma_encoder_uninit(&encoder);
+    ma_result res = ma_encoder_write_pcm_frames(&encoder, recBuffer.data(), totalFrames, &framesWritten);
 
-        if (res != MA_SUCCESS || framesWritten != totalFrames)
-        {
-            std::cerr << "wrote only " << framesWritten << " frames, instead of " << totalFrames << "\n";
-            return -1;
-        }
+    ma_encoder_uninit(&encoder);
+
+    if (res != MA_SUCCESS || framesWritten != totalFrames)
+    {
+        std::cerr << "wrote only " << framesWritten << " frames, instead of " << totalFrames << "\n";
+        return -1;
+    }
     return 0;
 }
